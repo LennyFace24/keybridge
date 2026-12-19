@@ -17,7 +17,7 @@ use keybridge_core::win::elevate;
 use keybridge_core::win::inject;
 use keybridge_core::win::raw_input;
 use keybridge_core::win::vigem::{self, PadBank, PadError, Pads};
-use keybridge_core::win::xinput::{XInput, XInputGamepad};
+use keybridge_core::win::xinput::{self, XInput, XInputGamepad};
 
 /// 出问题时整个进程最多活这么久：到点直接结束，键盘随之恢复
 const WATCHDOG: Duration = Duration::from_secs(40);
@@ -103,6 +103,15 @@ fn checks(report: &mut Report) {
     );
     if report.failed() {
         report.skip("后面的检查", "驱动、客户端库或 XInput 有一项不通，没法继续");
+        return;
+    }
+    // 自检要建两个虚拟手柄；XInput 的位置不够时硬建，会把别的手柄挤掉
+    let free = xinput::free_slots(0);
+    if free < 2 {
+        report.skip(
+            "后面的检查",
+            format!("系统只剩 {free} 个手柄位置，不够自检用的两个虚拟手柄；拔掉一个实体手柄再试"),
+        );
         return;
     }
     let Ok(xinput) = xinput else {

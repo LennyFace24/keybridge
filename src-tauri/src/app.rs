@@ -45,6 +45,8 @@ struct Inner {
     /// 默认配置叠加用户文件之后的原始 JSON；键位编辑表从它填
     raw: Value,
     players: usize,
+    /// 最近一次启动桥接之前，不是我们建的手柄占了几个位置。见 [`player_limit`]
+    foreign: usize,
     verbose: bool,
     /// 下一条日志的序号；界面靠它去重
     sequence: u64,
@@ -88,7 +90,7 @@ pub struct Bootstrap {
     pub driver: bool,
     pub dll: bool,
     pub download: &'static str,
-    /// 系统还认得下几个手柄，玩家数最多只能设到它
+    /// 现在最多能有几个虚拟手柄，玩家数最多只能设到它
     pub max_players: usize,
 }
 
@@ -190,17 +192,24 @@ fn load_settings(app: &AppHandle, inner: &mut Inner) {
         .get("verbose")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    fit_players(inner, app);
+    if let Err(text) = fit_players(inner, app) {
+        note(inner, app, text);
+    }
 }
 
-/// 玩家数不能超过系统还认得下的手柄数：超了就降到上限，并在日志里说明。
+/// 玩家数不能超过系统还认得下的手柄数：超了就降到上限并在日志里说明，一个位置都不剩时说明原因。
 ///
 /// XInput 一共只认 4 个手柄，实体和虚拟加在一起算。比如插着一个实体手柄时最多只能有 3 个虚拟的，
 /// 硬要建第 4 个，被挤掉的很可能是玩家的实体手柄。
-fn fit_players(inner: &mut Inner, app: &AppHandle) {
-    let free = xinput::free_slots();
+/// 只在启动桥接之前调用：那一刻我们自己的虚拟手柄还不存在，连着的都是别人的，正好记下几个。
+fn fit_players(inner: &mut Inner, app: &AppHandle) -> Result<(), String> {
+    let free = xinput::free_slots(0);
+    inner.foreign = MAX_PLAYERS.saturating_sub(free);
     if inner.players <= free {
-        return;
+        return Ok(());
+    }
+    if free == 0 {
+        return Err(no_room(0));
     }
     let wanted = inner.players;
     inner.players = free;
@@ -208,15 +217,41 @@ fn fit_players(inner: &mut Inner, app: &AppHandle) {
         inner,
         app,
         format!(
-            "玩家数按 {free} 个生效（设置里是 {wanted} 个）：系统最多同时认 4 个手柄，实体和虚拟一起算。"
+            "玩家数按 {free} 个生效（设置里是 {wanted} 个）：系统最多同时认 {MAX_PLAYERS} 个手柄，实体和虚拟一起算。"
         ),
     );
+    Ok(())
+}
+
+/// 现在最多能有几个虚拟手柄：XInput 的位置，减去不是我们建的那些手柄占走的。
+///
+/// 桥接在跑的时候，自己建的虚拟手柄也连着，得先从「已连接」里扣掉再数。
+/// 桥接刚起步的那一小会儿，自己的手柄还没被系统认出来，现数的会偏多，所以不超过启动时数出来的。
+fn player_limit(inner: &Inner) -> usize {
+    let ours = if running(inner) { inner.players } else { 0 };
+    MAX_PLAYERS
+        .min(xinput::free_slots(ours))
+        .min(MAX_PLAYERS - inner.foreign)
+}
+
+/// 手柄位置不够时给用户看的一句话。`max` 是现在还能有几个虚拟手柄。
+fn no_room(max: usize) -> String {
+    if max == 0 {
+        "系统的手柄位置全被别的手柄占着（实体手柄也算）。拔掉一个再试。".to_string()
+    } else {
+        format!(
+            "系统最多同时认 {MAX_PLAYERS} 个手柄（实体和虚拟一起算），现在玩家数最多只能设 {max} 个。"
+        )
+    }
 }
 
 /// 起桥接线程，再起一个线程把它的事件转给界面。
 fn launch(app: &AppHandle, inner: &mut Inner) {
     // 手柄是热插的，每次启动都重新数一遍还剩几个位置
-    fit_players(inner, app);
+    if let Err(error) = fit_players(inner, app) {
+        inner.failure = Some(error);
+        return;
+    }
     let config = match config::validate(&inner.raw) {
         Ok(config) => config,
         Err(error) => {
@@ -404,7 +439,7 @@ fn bootstrap(shared: State<'_, Shared>) -> Bootstrap {
         driver: driver::vigem_bus_installed(),
         dll: find_dll().is_some(),
         download: driver::DOWNLOAD_URL,
-        max_players: xinput::free_slots(),
+        max_players: player_limit(&inner),
     }
 }
 
@@ -418,12 +453,13 @@ pub struct Environment {
 
 /// 重新检查这台机器的环境（装完驱动之后用）。
 #[tauri::command]
-fn environment() -> Environment {
+fn environment(shared: State<'_, Shared>) -> Environment {
+    let max_players = player_limit(&lock(&shared));
     Environment {
         admin: elevate::is_admin(),
         driver: driver::vigem_bus_installed(),
         dll: find_dll().is_some(),
-        max_players: xinput::free_slots(),
+        max_players,
     }
 }
 
@@ -457,13 +493,11 @@ fn apply_settings(
     if !(1..=MAX_PLAYERS).contains(&players) {
         return Err(format!("玩家数必须是 1 到 {MAX_PLAYERS}"));
     }
-    let free = xinput::free_slots();
-    if players > free {
-        return Err(format!(
-            "系统最多同时认 4 个手柄（实体和虚拟一起算），现在没有那么多空位：玩家数最多只能设 {free} 个"
-        ));
-    }
     let mut inner = lock(&shared);
+    let limit = player_limit(&inner);
+    if players > limit {
+        return Err(no_room(limit));
+    }
     let path = config_path(&app)?;
     let fields = json!({ "active_players": players, "verbose": verbose });
     config::update_file(&path, fields, &[]).map_err(|error| error.0)?;

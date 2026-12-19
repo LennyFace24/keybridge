@@ -186,7 +186,8 @@
     }
   }
 
-  // 玩家数下拉框只列出系统还认得下的数量：XInput 一共 4 个位置，实体手柄和虚拟手柄一起算
+  // 玩家数下拉框只列出系统还认得下的数量：XInput 一共 4 个位置，实体手柄和虚拟手柄一起算。
+  // 当前选着的数量超出了就退到上限；一个位置都不剩时也留着「1 个」，应用时后端会说明原因。
   function renderPlayerOptions(max) {
     const limit = Math.max(1, max);
     const select = $('players');
@@ -360,7 +361,7 @@
       flash('设置已生效', 'ok');
     } catch (error) {
       flash(String(error), 'err');
-    }
+      refreshEnvironment(); // 多半是手柄的空位变了（比如中途插上了实体手柄），下拉框跟着改
   });
 
   $('save').addEventListener('click', async () => {
@@ -402,7 +403,7 @@
       takeover: !!(boot.snapshot && boot.snapshot.takeover),
       raw: boot.raw,
       players: boot.players,
-      max_players: boot.max_players || MAX_PLAYERS,
+      max_players: boot.max_players ?? MAX_PLAYERS,
       verbose: boot.verbose,
       admin: boot.admin,
       driver: boot.driver,
@@ -410,7 +411,6 @@
     });
     for (const line of boot.log) appendLog(line);
     renderPlayerOptions(state.max_players);
-    $('players').value = String(Math.max(1, Math.min(state.players, state.max_players)));
     $('verbose').checked = state.verbose;
     renderEditor();
     booted = true;

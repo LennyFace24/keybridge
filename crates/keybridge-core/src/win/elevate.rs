@@ -1,4 +1,4 @@
-//! 以管理员权限重新启动自己。
+//! 以管理员权限重新启动自己；另外是调用系统打开链接。
 //!
 //! 钩子只对权限不高于自己的窗口生效：游戏如果以管理员运行，普通权限的键盘钩子收不到它的按键。
 //! 所以启动时发现没有管理员权限，就请求一次提权。
@@ -36,15 +36,26 @@ pub fn is_admin() -> bool {
 /// 返回 false 表示用户拒绝了提权，或者启动失败。
 pub fn run_elevated(program: &Path, args: &[OsString]) -> bool {
     let file: Vec<u16> = program.as_os_str().encode_wide().chain(Some(0)).collect();
-    let operation: Vec<u16> = "runas\0".encode_utf16().collect();
     let parameters = command_line(args);
+    shell_execute("runas", &file, parameters.as_ptr())
+}
+
+/// 用系统默认的程序打开一个链接，比如驱动的下载页。
+pub fn open_url(url: &str) -> bool {
+    let file: Vec<u16> = url.encode_utf16().chain(Some(0)).collect();
+    shell_execute("open", &file, std::ptr::null())
+}
+
+/// ShellExecuteW 的薄封装：`operation` 是动词（runas、open），`parameters` 为空指针表示没有参数。
+fn shell_execute(operation: &str, file: &[u16], parameters: *const u16) -> bool {
+    let operation: Vec<u16> = operation.encode_utf16().chain(Some(0)).collect();
     // SAFETY: 所有字符串都以 0 结尾，缓冲区在调用期间一直有效。
     let result = unsafe {
         ShellExecuteW(
             std::ptr::null_mut(),
             operation.as_ptr(),
             file.as_ptr(),
-            parameters.as_ptr(),
+            parameters,
             std::ptr::null(),
             SW_SHOWNORMAL,
         )

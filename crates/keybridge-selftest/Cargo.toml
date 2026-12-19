@@ -1,0 +1,16 @@
+[package]
+name = "keybridge-selftest"
+description = "KeyBridge self test: walks the real keyboard hook, virtual pads and XInput on this machine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+keybridge-core = { path = "../keybridge-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_System_Console"] }

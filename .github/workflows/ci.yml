@@ -35,6 +35,11 @@ jobs:
       - name: 静态检查
         run: cargo clippy -p keybridge-core --all-targets
 
+      # 自检程序只在这台机器上跑（钩子、虚拟手柄、XInput），只在 Windows 上编译
+      - name: 静态检查（自检程序）
+        if: runner.os == 'Windows'
+        run: cargo clippy -p keybridge-selftest --all-targets
+
       # --nocapture：要注入按键的测试在没有交互式桌面的环境里会跳过，并打印一行说明
       - name: 单元测试
         run: cargo test -p keybridge-core -- --nocapture

@@ -15,7 +15,7 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, KillTimer,
     PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW, SetTimer, TranslateMessage, MSG,
-    WNDCLASSEXW,
+    WNDCLASSEXW, WNDPROC,
 };
 
 /// 唤醒消息：别的线程有事要交给这个线程处理时发它
@@ -52,6 +52,9 @@ thread_local! {
     static HANDLER: RefCell<Option<Box<MessageHandler>>> = const { RefCell::new(None) };
 }
 
+/// 消息窗口用的窗口类
+static CLASS: Class = Class::new("KeyBridgeMessageWindow");
+
 /// 只收消息、不显示的窗口。必须在创建它的线程上跑 [`run_loop`]。
 pub struct MessageWindow {
     hwnd: HWND,
@@ -64,7 +67,7 @@ impl MessageWindow {
     pub fn create(handler: Box<MessageHandler>) -> Result<MessageWindow, String> {
         HANDLER.with(|slot| *slot.borrow_mut() = Some(handler));
         discard_stale_quit();
-        let name = register_class()?;
+        let name = CLASS.registered_name(window_proc)?;
         // SAFETY: 窗口类已经注册好；父窗口给 HWND_MESSAGE，得到一个只收消息、不显示的窗口。
         let hwnd = unsafe {
             CreateWindowExW(
@@ -218,36 +221,50 @@ fn discard_stale_quit() {
 }
 
 /// 注册窗口类，返回类名。整个进程只注册一次；几个线程同时来，也只有先到的那个真正去注册。
-fn register_class() -> Result<*const u16, String> {
-    static NAME: OnceLock<Vec<u16>> = OnceLock::new();
-    static CLASS: OnceLock<Result<u16, String>> = OnceLock::new();
-    let name = NAME.get_or_init(|| "KeyBridgeMessageWindow\0".encode_utf16().collect());
-    CLASS
-        .get_or_init(|| {
-            // SAFETY: 结构体里只有整数和指针，全 0 是合法的初始状态。
-            let blank: WNDCLASSEXW = unsafe { std::mem::zeroed() };
-            let class = WNDCLASSEXW {
-                cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-                lpfnWndProc: Some(window_proc),
-                // SAFETY: 取本程序的模块句柄。
-                hInstance: unsafe { GetModuleHandleW(std::ptr::null()) },
-                lpszClassName: name.as_ptr(),
-                ..blank
-            };
-            // SAFETY: 结构体按文档的要求填好了大小、窗口过程、模块句柄和类名。
-            let atom = unsafe { RegisterClassExW(&class) };
-            if atom == 0 {
-                Err(format!(
-                    "注册窗口类失败：{}",
-                    std::io::Error::last_os_error()
-                ))
-            } else {
-                Ok(atom)
-            }
-        })
-        .as_ref()
-        .map(|_| name.as_ptr())
-        .map_err(|error| error.clone())
+///
+/// 一个窗口类对应一个固定的类名和窗口过程，所以调用方必须每次传同一个 `window_proc`。
+pub(super) struct Class {
+    name: &'static str,
+    registered: OnceLock<Result<Vec<u16>, String>>,
+}
+
+impl Class {
+    pub(super) const fn new(name: &'static str) -> Class {
+        Class {
+            name,
+            registered: OnceLock::new(),
+        }
+    }
+
+    /// 注册这个类，返回以 0 结尾的类名，可以直接交给 CreateWindowExW。
+    pub(super) fn registered_name(&self, window_proc: WNDPROC) -> Result<*const u16, String> {
+        self.registered
+            .get_or_init(|| {
+                let name: Vec<u16> = self.name.encode_utf16().chain(Some(0)).collect();
+                // SAFETY: 结构体里只有整数和指针，全 0 是合法的初始状态。
+                let blank: WNDCLASSEXW = unsafe { std::mem::zeroed() };
+                let class = WNDCLASSEXW {
+                    cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+                    lpfnWndProc: window_proc,
+                    // SAFETY: 取本程序的模块句柄。
+                    hInstance: unsafe { GetModuleHandleW(std::ptr::null()) },
+                    lpszClassName: name.as_ptr(),
+                    ..blank
+                };
+                // SAFETY: 结构体按文档的要求填好了大小、窗口过程、模块句柄和类名。
+                if unsafe { RegisterClassExW(&class) } == 0 {
+                    Err(format!(
+                        "注册窗口类失败：{}",
+                        std::io::Error::last_os_error()
+                    ))
+                } else {
+                    Ok(name)
+                }
+            })
+            .as_ref()
+            .map(|name| name.as_ptr())
+            .map_err(|error| error.clone())
+    }
 }
 
 unsafe extern "system" fn window_proc(

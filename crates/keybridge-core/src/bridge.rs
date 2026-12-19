@@ -45,7 +45,7 @@ pub struct LogLine {
 }
 
 /// 桥接线程发给界面的事件。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub enum BridgeEvent {
     /// 状态快照。任何看得见的变化都会发一次。
     State(Snapshot),

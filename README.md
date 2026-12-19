@@ -5,7 +5,8 @@
 
 Turn keyboards into virtual Xbox 360 controllers for local multiplayer on Windows. The game only sees gamepads.
 
-> **状态：v0.1.0 已发布（用户态分区版）。** 到 [Releases](../../releases/latest) 下载 `KeyBridge_0.1.0_x64-setup.exe`。
+> **状态：v0.1.1 已发布（用户态分区版）。** 到 [Releases](../../releases/latest) 下载 `KeyBridge_0.1.1_x64-setup.exe`。
+> 0.1.1 起不会再建出超过 XInput 位置的虚拟手柄，插着实体手柄时实体手柄不会被挤掉。
 > 不想安装的话，把 `KeyBridge.exe` 和 `ViGEmClient.dll` 放在同一个目录里直接运行也行。
 > 每次推送后 [Actions](../../actions) 里的流水线会产出同样的东西。
 > 最早的 Python 原型留档在 [`prototype/python`](../../tree/prototype/python) 分支。

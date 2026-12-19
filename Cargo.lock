@@ -1499,7 +1499,7 @@ dependencies = [
 
 [[package]]
 name = "keybridge-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "libloading 0.8.9",
  "serde",
@@ -1509,7 +1509,7 @@ dependencies = [
 
 [[package]]
 name = "keybridge-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "keybridge-core",
  "serde",
@@ -1520,7 +1520,7 @@ dependencies = [
 
 [[package]]
 name = "keybridge-selftest"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "keybridge-core",
  "serde",

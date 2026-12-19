@@ -44,35 +44,7 @@ jobs:
       - name: 单元测试
         run: cargo test -p keybridge-core -- --nocapture
 
-  # 桌面程序只有 Windows 版：每推一次编译一版，把程序和自检工具挂在这条流水线下面
+  # 桌面程序只有 Windows 版：每推一次出一版（程序、安装包、自检工具）
   desktop:
-    name: 桌面程序 (windows-latest)
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: dtolnay/rust-toolchain@1.100.1
-
-      - uses: Swatinem/rust-cache@v2
-
-      - name: 编译（发行版）
-        run: cargo build --release -p keybridge-desktop -p keybridge-selftest
-
-      - name: 整理产物
-        run: |
-          New-Item -ItemType Directory dist | Out-Null
-          Copy-Item target/release/keybridge-desktop.exe dist/KeyBridge.exe
-          Copy-Item target/release/keybridge-selftest.exe, src-tauri/resources/ViGEmClient.dll, src-tauri/resources/THIRD-PARTY-NOTICES.txt dist/
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: keybridge-windows-x64
-          path: dist/
-          if-no-files-found: error
-
-      # 依赖锁定文件在 CI 上生成后带回仓库，保证每次编译用的是同一批依赖版本
-      - uses: actions/upload-artifact@v7
-        with:
-          name: Cargo.lock
-          path: Cargo.lock
-          if-no-files-found: error
+    name: 桌面程序
+    uses: ./.github/workflows/build-windows.yml

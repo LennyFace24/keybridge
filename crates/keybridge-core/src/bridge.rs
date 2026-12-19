@@ -416,9 +416,13 @@ impl Bridge {
     }
 
     fn on_device_change(&mut self, arrived: bool) {
+        let before = self.keyboards;
         self.keyboards = raw_input::list_keyboards().len();
         if arrived {
-            self.log(format!("检测到键盘接入，当前键盘 {} 个。", self.keyboards));
+            // 刚注册通知时，系统会把现有的每个键盘都报一遍「接入」；数量没变就不用声张
+            if self.keyboards != before {
+                self.log(format!("检测到键盘接入，当前键盘 {} 个。", self.keyboards));
+            }
         } else {
             // 键盘拔出后它按着的键再也等不到抬起，干脆全部松开
             self.log("检测到键盘拔出，已松开全部虚拟按键。");

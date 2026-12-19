@@ -91,7 +91,7 @@
           log('接管已开启：所有键盘按键被屏蔽，只有热键有效。');
           setTimeout(() => send({ State: snapshot() }), 50);
           return {
-            running, failure: null, log: logs.slice(), raw, players: raw.active_players, verbose: raw.verbose,
+            running, failure: null, snapshot: null, log: logs.slice(), raw, players: raw.active_players, verbose: raw.verbose,
             admin: true, driver: true, dll: true, download: 'https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0',
           };
         case 'environment':

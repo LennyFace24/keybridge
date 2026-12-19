@@ -1,0 +1,49 @@
+# 构建 Windows 桌面程序：程序本体、NSIS 安装包、自检工具，挂成一个产物。
+# CI 每次推送都调用它；打 tag 出正式版时 Release 也调用它。同样只用 GitHub 官方托管的 runner。
+name: 构建 Windows 程序
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+jobs:
+  desktop:
+    name: 桌面程序 (windows-latest)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@1.100.1
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: 编译（发行版）
+        run: cargo build --release -p keybridge-desktop -p keybridge-selftest
+
+      # 安装包由 Tauri 的命令行工具来打。用官方的预编译包，版本和依赖里的 tauri 保持一致
+      - name: 安装 Tauri 命令行
+        run: |
+          Invoke-WebRequest "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.1/cargo-tauri-x86_64-pc-windows-msvc.zip" -OutFile tauri-cli.zip
+          Expand-Archive tauri-cli.zip -DestinationPath tauri-cli
+          $cli = Get-ChildItem tauri-cli -Recurse -Filter cargo-tauri.exe | Select-Object -First 1
+          Copy-Item $cli.FullName "$env:USERPROFILE\.cargo\bin\cargo-tauri.exe"
+
+      - name: 打包安装程序
+        run: cargo tauri build --bundles nsis
+        working-directory: src-tauri
+
+      - name: 整理产物
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item target/release/bundle/nsis/*-setup.exe dist/
+          Copy-Item target/release/keybridge-desktop.exe dist/KeyBridge.exe
+          Copy-Item target/release/keybridge-selftest.exe, src-tauri/resources/ViGEmClient.dll, src-tauri/resources/THIRD-PARTY-NOTICES.txt dist/
+          Set-Location dist
+          $sums = Get-FileHash -Algorithm SHA256 -Path *.exe, *.dll | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" }
+          $sums | Set-Content -Encoding ascii SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: keybridge-windows-x64
+          path: dist/
+          if-no-files-found: error

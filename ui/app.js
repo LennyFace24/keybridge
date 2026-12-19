@@ -387,6 +387,8 @@
     Object.assign(state, {
       running: boot.running,
       failure: boot.failure,
+      snapshot: boot.snapshot || null,
+      takeover: !!(boot.snapshot && boot.snapshot.takeover),
       raw: boot.raw,
       players: boot.players,
       verbose: boot.verbose,

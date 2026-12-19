@@ -38,6 +38,9 @@ struct Inner {
     handle: Option<BridgeHandle>,
     /// 桥接上一次为什么停了；在跑的时候是 None
     failure: Option<String>,
+    /// 桥接发来的最新一份状态。界面刚打开时要靠它画出第一帧：
+    /// 桥接只在状态变化时才发，而最早的几次发送比界面挂上监听还早
+    latest: Option<Snapshot>,
     log: VecDeque<UiLog>,
     /// 默认配置叠加用户文件之后的原始 JSON；键位编辑表从它填
     raw: Value,
@@ -75,6 +78,8 @@ pub struct UiLog {
 pub struct Bootstrap {
     pub running: bool,
     pub failure: Option<String>,
+    /// 桥接发来的最新一份状态；桥接没在跑时是 None
+    pub snapshot: Option<Snapshot>,
     pub log: Vec<UiLog>,
     pub raw: Value,
     pub players: usize,
@@ -212,6 +217,7 @@ fn launch(app: &AppHandle, inner: &mut Inner) {
         Ok(_) => {
             inner.handle = Some(handle);
             inner.failure = None;
+            inner.latest = None; // 新的桥接马上会发来新的状态
         }
         Err(error) => {
             // 没人转事件了：让桥接马上停下，别让它孤零零地跑着
@@ -237,10 +243,14 @@ fn pump(app: AppHandle, events: Receiver<BridgeEvent>) {
                     UiEvent::Log(record(&mut inner, line.at_ms, line.text)),
                     false,
                 ),
-                BridgeEvent::State(snapshot) => (UiEvent::State(snapshot), false),
+                BridgeEvent::State(snapshot) => {
+                    inner.latest = Some(snapshot.clone());
+                    (UiEvent::State(snapshot), false)
+                }
                 BridgeEvent::Stopped { error } => {
                     inner.handle = None;
                     inner.failure = error.clone();
+                    inner.latest = None;
                     (UiEvent::Stopped { error }, true)
                 }
             }
@@ -360,6 +370,7 @@ fn bootstrap(shared: State<'_, Shared>) -> Bootstrap {
     Bootstrap {
         running: running(&inner),
         failure: inner.failure.clone(),
+        snapshot: inner.latest.clone(),
         log: inner.log.iter().cloned().collect(),
         raw: inner.raw.clone(),
         players: inner.players,

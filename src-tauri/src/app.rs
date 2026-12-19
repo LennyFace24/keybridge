@@ -18,7 +18,7 @@ use keybridge_core::config;
 use keybridge_core::engine::MAX_PLAYERS;
 use keybridge_core::win::single_instance;
 use keybridge_core::win::vigem::{find_dll, PadBank, PadError, Pads};
-use keybridge_core::win::{driver, elevate};
+use keybridge_core::win::{driver, elevate, xinput};
 
 use crate::tray;
 
@@ -88,6 +88,8 @@ pub struct Bootstrap {
     pub driver: bool,
     pub dll: bool,
     pub download: &'static str,
+    /// 系统还认得下几个手柄，玩家数最多只能设到它
+    pub max_players: usize,
 }
 
 /// 起界面，把一切都接好，一直跑到用户退出。
@@ -188,10 +190,33 @@ fn load_settings(app: &AppHandle, inner: &mut Inner) {
         .get("verbose")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    fit_players(inner, app);
+}
+
+/// 玩家数不能超过系统还认得下的手柄数：超了就降到上限，并在日志里说明。
+///
+/// XInput 一共只认 4 个手柄，实体和虚拟加在一起算。比如插着一个实体手柄时最多只能有 3 个虚拟的，
+/// 硬要建第 4 个，被挤掉的很可能是玩家的实体手柄。
+fn fit_players(inner: &mut Inner, app: &AppHandle) {
+    let free = xinput::free_slots();
+    if inner.players <= free {
+        return;
+    }
+    let wanted = inner.players;
+    inner.players = free;
+    note(
+        inner,
+        app,
+        format!(
+            "玩家数按 {free} 个生效（设置里是 {wanted} 个）：系统最多同时认 4 个手柄，实体和虚拟一起算。"
+        ),
+    );
 }
 
 /// 起桥接线程，再起一个线程把它的事件转给界面。
 fn launch(app: &AppHandle, inner: &mut Inner) {
+    // 手柄是热插的，每次启动都重新数一遍还剩几个位置
+    fit_players(inner, app);
     let config = match config::validate(&inner.raw) {
         Ok(config) => config,
         Err(error) => {
@@ -379,6 +404,7 @@ fn bootstrap(shared: State<'_, Shared>) -> Bootstrap {
         driver: driver::vigem_bus_installed(),
         dll: find_dll().is_some(),
         download: driver::DOWNLOAD_URL,
+        max_players: xinput::free_slots(),
     }
 }
 
@@ -387,6 +413,7 @@ pub struct Environment {
     pub admin: bool,
     pub driver: bool,
     pub dll: bool,
+    pub max_players: usize,
 }
 
 /// 重新检查这台机器的环境（装完驱动之后用）。
@@ -396,6 +423,7 @@ fn environment() -> Environment {
         admin: elevate::is_admin(),
         driver: driver::vigem_bus_installed(),
         dll: find_dll().is_some(),
+        max_players: xinput::free_slots(),
     }
 }
 
@@ -428,6 +456,12 @@ fn apply_settings(
 ) -> Result<(), String> {
     if !(1..=MAX_PLAYERS).contains(&players) {
         return Err(format!("玩家数必须是 1 到 {MAX_PLAYERS}"));
+    }
+    let free = xinput::free_slots();
+    if players > free {
+        return Err(format!(
+            "系统最多同时认 4 个手柄（实体和虚拟一起算），现在没有那么多空位：玩家数最多只能设 {free} 个"
+        ));
     }
     let mut inner = lock(&shared);
     let path = config_path(&app)?;

@@ -36,6 +36,7 @@
     lastSeq: 0,
     raw: null,
     players: MAX_PLAYERS,
+    max_players: MAX_PLAYERS,
     verbose: false,
     admin: true,
     driver: true,
@@ -178,10 +179,23 @@
   async function refreshEnvironment() {
     try {
       Object.assign(state, await backend.invoke('environment'));
+      renderPlayerOptions(state.max_players);
       renderNotices();
     } catch (error) {
       flash(String(error), 'err');
     }
+  }
+
+  // 玩家数下拉框只列出系统还认得下的数量：XInput 一共 4 个位置，实体手柄和虚拟手柄一起算
+  function renderPlayerOptions(max) {
+    const limit = Math.max(1, max);
+    const select = $('players');
+    const current = Number(select.value) || state.players;
+    select.replaceChildren();
+    for (let count = 1; count <= limit; count += 1) {
+      select.add(new Option(`${count} 个玩家`, String(count)));
+    }
+    select.value = String(Math.min(current, limit));
   }
 
   async function restart() {
@@ -373,9 +387,6 @@
   // ---- 启动 ----
 
   async function start() {
-    for (let count = 1; count <= MAX_PLAYERS; count += 1) {
-      $('players').add(new Option(`${count} 个玩家`, String(count)));
-    }
     // 先挂上监听再要初始状态：中间到的事件先攒着，等初始状态到了再按顺序补上
     const pending = [];
     let booted = false;
@@ -391,13 +402,15 @@
       takeover: !!(boot.snapshot && boot.snapshot.takeover),
       raw: boot.raw,
       players: boot.players,
+      max_players: boot.max_players || MAX_PLAYERS,
       verbose: boot.verbose,
       admin: boot.admin,
       driver: boot.driver,
       dll: boot.dll,
     });
     for (const line of boot.log) appendLog(line);
-    $('players').value = String(state.players);
+    renderPlayerOptions(state.max_players);
+    $('players').value = String(Math.max(1, Math.min(state.players, state.max_players)));
     $('verbose').checked = state.verbose;
     renderEditor();
     booted = true;

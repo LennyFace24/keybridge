@@ -67,3 +67,25 @@ impl XInput {
             .collect()
     }
 }
+
+/// 还能给虚拟手柄腾出几个位置。
+///
+/// XInput 一共只认 4 个手柄，实体和虚拟加在一起算；多出来的那些系统不当手柄看，还可能把别的手柄挤掉。
+/// 读不到 XInput 时按 4 个算（真建不出来时，后面照样会报错）。
+pub fn free_slots() -> usize {
+    let connected = XInput::load()
+        .map(|xinput| xinput.connected().len())
+        .unwrap_or(0);
+    (SLOTS as usize).saturating_sub(connected)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn free_slots_stay_within_the_xinput_limit() {
+        // 已经连着几个手柄取决于这台机器，这里只保证数得出来、而且不超过上限
+        assert!(free_slots() <= SLOTS as usize);
+    }
+}

@@ -92,10 +92,10 @@
           setTimeout(() => send({ State: snapshot() }), 50);
           return {
             running, failure: null, snapshot: null, log: logs.slice(), raw, players: raw.active_players, verbose: raw.verbose,
-            admin: true, driver: true, dll: true, download: 'https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0',
+            admin: true, driver: true, dll: true, max_players: 3, download: 'https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0',
           };
         case 'environment':
-          return { admin: true, driver: true, dll: true };
+          return { admin: true, driver: true, dll: true, max_players: 3 };
         case 'set_takeover':
           takeover = args.on;
           log(takeover ? '接管已开启：所有键盘按键被屏蔽，只有热键有效。' : '接管已暂停：键盘恢复正常打字。');

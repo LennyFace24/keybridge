@@ -5,7 +5,8 @@ members = ["crates/keybridge-core", "crates/keybridge-selftest", "src-tauri"]
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.85"
+# Tauri 2.13 要求 1.92 起
+rust-version = "1.92"
 repository = "https://github.com/LennyFace24/keybridge"
 publish = false
 

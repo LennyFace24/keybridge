@@ -1,0 +1,43 @@
+{
+  "hotkeys": {
+    "toggle": ["Ctrl", "Alt", "F12"],
+    "quit": ["Ctrl", "Alt", "F11"]
+  },
+  "players": [
+    {
+      "name": "P1",
+      "left_stick": {"up": "W", "down": "S", "left": "A", "right": "D"},
+      "buttons": {
+        "A": "Space", "B": "E", "X": "Q", "Y": "R",
+        "LB": "F", "RB": "T", "LT": "Z", "RT": "C",
+        "BACK": "CapsLock", "START": "Tab"
+      }
+    },
+    {
+      "name": "P2",
+      "left_stick": {"up": "I", "down": "K", "left": "J", "right": "L"},
+      "buttons": {
+        "A": "H", "B": "N", "X": "G", "Y": "Y",
+        "LB": "U", "RB": "O", "LT": "M", "RT": "Comma",
+        "BACK": "Semicolon", "START": "Enter"
+      }
+    },
+    {
+      "name": "P3",
+      "left_stick": {"up": "Numpad8", "down": "Numpad5", "left": "Numpad4", "right": "Numpad6"},
+      "buttons": {
+        "A": "Numpad0", "B": "Numpad2", "X": "Numpad1", "Y": "Numpad3",
+        "LB": "Numpad7", "RB": "Numpad9", "LT": "NumpadMinus", "RT": "NumpadPlus",
+        "BACK": "NumpadDecimal", "START": "NumpadEnter"
+      }
+    },
+    {
+      "name": "P4",
+      "left_stick": {"up": "Up", "down": "Down", "left": "Left", "right": "Right"},
+      "buttons": {
+        "A": "RCtrl", "B": "RShift", "X": "RAlt", "Y": "Apps",
+        "LB": "Backslash", "RB": "Quote", "START": "RWin"
+      }
+    }
+  ]
+}

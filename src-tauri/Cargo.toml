@@ -1,0 +1,23 @@
+[package]
+name = "keybridge-desktop"
+description = "KeyBridge desktop app: tray icon, self-elevation and the bridge behind a small window"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+keybridge-core = { path = "../crates/keybridge-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tauri = { version = "2", features = ["tray-icon"] }
+
+[features]
+# 界面是现成的静态文件，用不着开发服务器，所以始终按正式版的方式把界面嵌进程序
+# （tauri build 会自己打开这个特性；这里设成默认，是为了普通的 cargo build 也一样）
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/keybridge-core", "crates/keybridge-selftest"]
+members = ["crates/keybridge-core", "crates/keybridge-selftest", "src-tauri"]
 
 [workspace.package]
 version = "0.1.0"

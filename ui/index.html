@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KeyBridge</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="bar">
+    <h1>KeyBridge</h1>
+    <span id="pill" class="pill">正在启动…</span>
+    <span class="muted">已连接键盘 <b id="keyboards">–</b> 个</span>
+    <span id="tips" class="muted"></span>
+    <span class="spacer"></span>
+    <button id="toggle" class="primary" disabled>开启接管</button>
+    <button id="quit" class="danger">退出</button>
+  </header>
+  <div id="notices"></div>
+  <div id="flash"></div>
+
+  <h2>基本设置</h2>
+  <div class="card bar">
+    <label>玩家数 <select id="players"></select></label>
+    <label><input type="checkbox" id="verbose"> 在日志里显示每个按键</label>
+    <button id="apply-settings">应用</button>
+    <span class="muted">关掉窗口后程序留在托盘里；点「退出」才会完全退出。</span>
+  </div>
+
+  <h2>实时状态 <span class="muted">深蓝是按住，浅蓝是刚按过</span></h2>
+  <div id="pads" class="pads"></div>
+  <div id="log" class="logbox" aria-label="日志"></div>
+
+  <details id="editor" class="card collapsible">
+    <summary>键位设置 <span class="muted">每个键只能属于一个功能，留空表示不绑定。键名见 README。</span></summary>
+    <table class="keys" id="bindings"></table>
+    <h3>热键</h3>
+    <div class="bar">
+      <label>暂停 / 恢复接管 <input type="text" id="hotkey-toggle" autocomplete="off" spellcheck="false"></label>
+      <label>退出 <input type="text" id="hotkey-quit" autocomplete="off" spellcheck="false"></label>
+    </div>
+    <div class="actions">
+      <button id="save" class="primary">保存并应用</button>
+      <button id="reset">恢复默认键位</button>
+    </div>
+  </details>
+</div>
+<script src="preview.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

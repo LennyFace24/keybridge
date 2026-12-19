@@ -219,7 +219,7 @@ pub fn validate(raw: &Value) -> Result<Config, ConfigError> {
 fn player_targets(entry: &Value, name: &str) -> Result<Vec<(String, u32)>, ConfigError> {
     let mut targets = Vec::new();
     for (field, prefix, _title) in STICKS {
-        let Some(block) = binding_block(entry, field, name) else {
+        let Some(block) = binding_block(entry, field, name)? else {
             continue;
         };
         if block.is_empty() {

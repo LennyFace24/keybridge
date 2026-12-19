@@ -276,7 +276,7 @@ impl Engine {
         if self.last[player].as_ref() == Some(&state) {
             return None;
         }
-        self.last[player] = Some(state);
+        self.last[player] = Some(state.clone());
         Some(state)
     }
 }

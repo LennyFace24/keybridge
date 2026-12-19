@@ -416,8 +416,9 @@ mod tests {
         engine.feed(kid("W"), true);
         engine.feed(kid("D"), true);
         let state = engine.state(0);
-        assert!((state.lx - 0.707_106_78).abs() < 1e-5, "{state:?}");
-        assert!((state.ly - 0.707_106_78).abs() < 1e-5, "{state:?}");
+        let diagonal = 1.0 / 2f64.sqrt();
+        assert!((state.lx - diagonal).abs() < 1e-5, "{state:?}");
+        assert!((state.ly - diagonal).abs() < 1e-5, "{state:?}");
         engine.feed(kid("W"), false);
         assert_eq!(engine.state(0), stick(1.0, 0.0));
     }

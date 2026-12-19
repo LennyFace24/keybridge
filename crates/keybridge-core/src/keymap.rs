@@ -183,7 +183,7 @@ fn build() -> Keymap {
         );
     };
     for (name, code, extended) in TABLE {
-        add(*name, *code | if *extended { EXT } else { 0 });
+        add(name, *code | if *extended { EXT } else { 0 });
     }
     add("Pause", VK_BASE | VK_PAUSE);
     add("NumLock", VK_BASE | VK_NUMLOCK);

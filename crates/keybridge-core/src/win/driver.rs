@@ -6,24 +6,18 @@ use windows_sys::Win32::System::Registry::{
 };
 
 /// 驱动注册的服务项；装过驱动，注册表里才有它
-const SERVICE_KEY: &str = "SYSTEM\\CurrentControlSet\\Services\\ViGEmBus\0";
+const SERVICE_KEY: &str = "SYSTEM\\CurrentControlSet\\Services\\ViGEmBus";
 
 /// 驱动的官方下载页。ViGEmBus 已经停止维护，最后一个版本是 1.22.0。
 pub const DOWNLOAD_URL: &str = "https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0";
 
 /// 这台机器上装没装 ViGEmBus 驱动。
 pub fn vigem_bus_installed() -> bool {
+    let service: Vec<u16> = SERVICE_KEY.encode_utf16().chain(Some(0)).collect();
     let mut key: HKEY = std::ptr::null_mut();
     // SAFETY: 只是打开一个注册表项看看在不在，不改任何东西。
-    let status = unsafe {
-        RegOpenKeyExW(
-            HKEY_LOCAL_MACHINE,
-            SERVICE_KEY.as_ptr(),
-            0,
-            KEY_READ,
-            &mut key,
-        )
-    };
+    let status =
+        unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, service.as_ptr(), 0, KEY_READ, &mut key) };
     if status != ERROR_SUCCESS {
         return false;
     }

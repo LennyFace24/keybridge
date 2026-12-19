@@ -146,7 +146,7 @@ fn show_message() -> u32 {
 }
 
 /// 单实例线程：建好那个不显示的窗口，然后一直跑消息循环。
-fn run(mut on_show: Box<dyn FnMut()>, ready: mpsc::Sender<Result<isize, String>>) {
+fn run(on_show: Box<dyn FnMut()>, ready: mpsc::Sender<Result<isize, String>>) {
     let hwnd = match create_window() {
         Ok(hwnd) => hwnd,
         Err(error) => {

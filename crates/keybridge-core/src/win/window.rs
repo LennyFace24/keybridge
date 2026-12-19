@@ -67,7 +67,7 @@ impl MessageWindow {
     pub fn create(handler: Box<MessageHandler>) -> Result<MessageWindow, String> {
         HANDLER.with(|slot| *slot.borrow_mut() = Some(handler));
         discard_stale_quit();
-        let name = CLASS.registered_name(window_proc)?;
+        let name = CLASS.registered_name(Some(window_proc))?;
         // SAFETY: 窗口类已经注册好；父窗口给 HWND_MESSAGE，得到一个只收消息、不显示的窗口。
         let hwnd = unsafe {
             CreateWindowExW(

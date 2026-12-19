@@ -38,7 +38,7 @@ fn start(args: &[OsString]) -> Result<(), String> {
         if elevate::run_elevated(&program, &forwarded) {
             return Ok(()); // 提权后的新进程接手
         }
-        Some("未获得管理员权限，以普通权限继续：以管理员运行的游戏会收不到按键。")
+        Some("未获得管理员权限，以普通权限继续：以管理员运行的游戏会收不到按键。".to_string())
     } else {
         None
     };

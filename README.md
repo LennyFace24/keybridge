@@ -5,8 +5,9 @@
 
 Turn keyboards into virtual Xbox 360 controllers for local multiplayer on Windows. The game only sees gamepads.
 
-> **状态：桌面版可以用了，安装包还没做。** 每次推送后，[Actions](../../actions) 里「桌面程序」那条流水线会
-> 产出一个压缩包（`keybridge-windows-x64`）：解压出来是 `KeyBridge.exe`、`ViGEmClient.dll` 和自检工具。
+> **状态：v0.1.0 已发布（用户态分区版）。** 到 [Releases](../../releases/latest) 下载 `KeyBridge_0.1.0_x64-setup.exe`。
+> 不想安装的话，把 `KeyBridge.exe` 和 `ViGEmClient.dll` 放在同一个目录里直接运行也行。
+> 每次推送后 [Actions](../../actions) 里的流水线会产出同样的东西。
 > 最早的 Python 原型留档在 [`prototype/python`](../../tree/prototype/python) 分支。
 
 ## 它解决什么问题
@@ -29,7 +30,8 @@ Turn keyboards into virtual Xbox 360 controllers for local multiplayer on Window
 ## 用法
 
 1. 装 ViGEmBus 驱动，装完重启一次。
-2. 运行 `KeyBridge.exe`。第一次会请求管理员权限：游戏常以管理员运行，权限不够的钩子收不到它的按键。
+2. 运行 `KeyBridge.exe`（安装包只装给当前用户，装它本身不需要管理员权限）。
+   第一次启动会请求管理员权限：游戏常以管理员运行，权限不够的钩子收不到它的按键。
 3. 在「基本设置」里选玩家数，点「开启接管」。
 4. 想打字时按 **Ctrl+Alt+F12** 暂停接管，再按一次恢复。
 
@@ -117,11 +119,19 @@ cargo run -p keybridge-desktop    # 桌面程序
 
 `ui/index.html` 可以直接用浏览器打开：没有桌面壳时它会用 `ui/preview.js` 里的假数据演示。
 
+出正式版不用在本机编译：把 `Cargo.toml` 里的版本号改好，打一个 `v` 开头的 tag 推上去就行，
+GitHub 会构建并发布到 [Releases](../../releases)：
+
+```
+git tag -a v0.2.0 -m "KeyBridge 0.2.0"
+git push origin v0.2.0
+```
+
 ## 路线图
 
 - [x] 用户态分区版的原型（Python，已验证可行）
 - [x] 桌面版：Rust + Tauri 2，托盘、键位编辑、单实例、自提权
-- [ ] 安装包（NSIS）和正式发布
+- [x] 安装包（NSIS）和正式发布：打 tag 自动出 Release
 - [ ] 按键盘接管：自研键盘过滤驱动（内核层），所有人键位相同
 
 做成分发给别人安装的驱动，门槛在签名而不在语言：内核驱动必须经微软证明签名才能在开着安全启动的电脑上加载，

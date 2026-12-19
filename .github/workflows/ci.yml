@@ -1,3 +1,4 @@
+# 只使用 GitHub 官方托管的 runner（ubuntu-latest / windows-latest），不接自建 runner。
 name: CI
 
 on:

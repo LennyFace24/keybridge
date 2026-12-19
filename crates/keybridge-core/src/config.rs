@@ -567,14 +567,17 @@ mod tests {
 
     #[test]
     fn names_default_and_targets_keep_file_order() {
-        let config = validate(&json!({"players": [
-            {"buttons": {"START": "Tab", "A": "Space"}},
-            {
-                "name": "Pad 2",
-                "right_stick": {"left": "F", "up": "R", "down": "V", "right": "G"},
-                "buttons": {"DPAD_UP": "T"},
-            },
-        ]}))
+        let config = validate(&json!({
+            "hotkeys": {"toggle": ["F12"], "quit": ["F11"]},
+            "players": [
+                {"buttons": {"START": "Tab", "A": "Space"}},
+                {
+                    "name": "Pad 2",
+                    "right_stick": {"left": "F", "up": "R", "down": "V", "right": "G"},
+                    "buttons": {"DPAD_UP": "T"},
+                },
+            ],
+        }))
         .unwrap();
         assert_eq!(config.players[0].name, "P1");
         assert_eq!(config.players[1].name, "Pad 2");

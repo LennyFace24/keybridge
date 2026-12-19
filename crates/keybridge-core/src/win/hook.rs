@@ -100,7 +100,7 @@ unsafe extern "system" fn low_level_proc(code: i32, wparam: WPARAM, lparam: LPAR
     }
     let blocked = catch_unwind(AssertUnwindSafe(|| {
         HANDLER.with(|slot| match slot.try_borrow_mut() {
-            Ok(mut slot) => slot.as_mut().map_or(false, |handler| handler(key, down)),
+            Ok(mut slot) => slot.as_mut().is_some_and(|handler| handler(key, down)),
             // 处理函数正在处理上一条消息：宁可漏屏蔽，也不能卡住
             Err(_) => false,
         })

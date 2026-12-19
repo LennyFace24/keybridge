@@ -13,7 +13,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
-use windows_sys::Win32::Foundation::HWND;
 
 use crate::config::{describe, Config};
 use crate::engine::{Engine, HotkeyKind, HotkeyTracker, PadState, PlayerBinding};
@@ -97,7 +96,7 @@ pub struct Options {
 pub type PadFactory = Box<dyn FnMut() -> Result<Box<dyn Pads>, PadError> + Send>;
 
 thread_local! {
-    static BRIDGE: RefCell<Option<Bridge>> = RefCell::new(None);
+    static BRIDGE: RefCell<Option<Bridge>> = const { RefCell::new(None) };
 }
 
 /// 从别的线程指挥桥接线程的把手。可以克隆，可以跨线程。
@@ -116,8 +115,7 @@ impl BridgeHandle {
         if !self.is_running() || self.commands.send(command).is_err() {
             return false;
         }
-        let hwnd = self.hwnd.load(Ordering::Acquire) as HWND;
-        window::wake(hwnd);
+        window::wake(self.hwnd.load(Ordering::Acquire));
         true
     }
 
@@ -180,7 +178,7 @@ fn run_thread(
 /// 在桥接线程上对桥接本身做一件事。桥接还没建好、或正在处理别的消息时返回 None。
 fn with_bridge<R>(action: impl FnOnce(&mut Bridge) -> R) -> Option<R> {
     BRIDGE.with(|slot| match slot.try_borrow_mut() {
-        Ok(mut slot) => slot.as_mut().map(|bridge| action(bridge)),
+        Ok(mut slot) => slot.as_mut().map(action),
         Err(_) => None,
     })
 }
@@ -203,7 +201,8 @@ struct Bridge {
     inbox: Receiver<Command>,
     events: Sender<BridgeEvent>,
     handle: BridgeHandle,
-    hook: KeyboardHook,
+    /// 钩子攥在手里只是为了 drop 时自动卸载
+    _hook: KeyboardHook,
     pads: Box<dyn Pads>,
     window: MessageWindow,
 }
@@ -255,14 +254,14 @@ impl Bridge {
             inbox,
             events,
             handle: handle.clone(),
-            hook,
+            _hook: hook,
             pads,
             window,
         };
         BRIDGE.with(|slot| *slot.borrow_mut() = Some(bridge));
         handle.hwnd.store(hwnd as isize, Ordering::Release);
         // 叫醒一次：创建期间积压的命令马上处理，不用等到有人按键
-        window::wake(hwnd);
+        window::wake(hwnd as isize);
         with_bridge(|bridge| bridge.announce());
         Ok(())
     }

@@ -50,7 +50,7 @@ pub enum WindowMessage {
 pub type MessageHandler = dyn FnMut(WindowMessage);
 
 thread_local! {
-    static HANDLER: RefCell<Option<Box<MessageHandler>>> = RefCell::new(None);
+    static HANDLER: RefCell<Option<Box<MessageHandler>>> = const { RefCell::new(None) };
 }
 
 static CLASS_ATOM: AtomicU16 = AtomicU16::new(0);
@@ -104,7 +104,7 @@ impl MessageWindow {
 
     /// 叫醒这个线程的消息循环：有事要处理。任何线程都能调。
     pub fn wake(&self) {
-        wake(self.hwnd);
+        wake(self.hwnd as isize);
     }
 
     /// 请求退出消息循环。退出要等消息循环处理到这条请求。
@@ -155,11 +155,13 @@ impl Drop for MessageWindow {
     }
 }
 
-/// 给这个窗口的线程发唤醒消息。句柄为 0 时什么都不做。
-pub fn wake(hwnd: HWND) {
-    if !hwnd.is_null() {
+/// 给这个窗口的线程发唤醒消息。`hwnd` 是 [`MessageWindow::hwnd`] 给出的句柄，0 时什么都不做。
+///
+/// 句柄只是个编号，当整数用、当整数传，所以别的线程也能拿着它来叫醒这个窗口。
+pub fn wake(hwnd: isize) {
+    if hwnd != 0 {
         // SAFETY: 只是投递一条消息；窗口万一刚被销毁，投递失败也没有影响。
-        unsafe { PostMessageW(hwnd, WM_WAKE, 0, 0) };
+        unsafe { PostMessageW(hwnd as HWND, WM_WAKE, 0, 0) };
     }
 }
 
@@ -280,14 +282,13 @@ unsafe extern "system" fn window_proc(
 }
 
 fn dispatch(message: WindowMessage) {
-    HANDLER.with(|slot| match slot.try_borrow_mut() {
-        Ok(mut slot) => {
+    HANDLER.with(|slot| {
+        // 处理函数还在处理上一条消息（重入了）：这一条先丢掉
+        if let Ok(mut slot) = slot.try_borrow_mut() {
             if let Some(handler) = slot.as_mut() {
                 handler(message);
             }
         }
-        // 处理函数还在处理上一条消息（重入了）：这一条先丢掉
-        Err(_) => {}
     });
 }
 
@@ -303,11 +304,9 @@ mod tests {
             let _ = sender.send(message);
         }))
         .unwrap();
-        // 裸指针不能跨线程传，用整数转一下
+        // 句柄是个整数编号，可以直接带到别的线程上
         let other = window.hwnd() as isize;
-        std::thread::spawn(move || wake(other as HWND))
-            .join()
-            .unwrap();
+        std::thread::spawn(move || wake(other)).join().unwrap();
         window.set_timer(FADE_TIMER, 20);
         std::thread::sleep(Duration::from_millis(120));
         window.pump(10);

@@ -1,0 +1,330 @@
+//! 消息窗口：一个看不见的窗口，专门用来收消息。
+//!
+//! 键盘钩子的回调只在这个线程取消息时才被系统调用，所以桥接线程需要一个消息循环；
+//! Raw Input 的键盘插拔通知、别的线程发来的唤醒消息和定时器消息也都发给这个窗口。
+
+use std::cell::RefCell;
+use std::ffi::c_void;
+use std::marker::PhantomData;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, KillTimer,
+    PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW, SetTimer, TranslateMessage, MSG,
+    WNDCLASSEXW,
+};
+
+/// 唤醒消息：别的线程有事要交给这个线程处理时发它
+pub const WM_WAKE: u32 = 0x8001;
+/// 「刚按过」的高亮到点褪色，用的定时器编号
+pub const FADE_TIMER: usize = 1;
+
+/// 传给 CreateWindowExW 的父窗口：建出来的是只收消息、不显示的窗口
+const HWND_MESSAGE: HWND = -3isize as HWND;
+const WM_DESTROY: u32 = 0x0002;
+const WM_QUIT: u32 = 0x0012;
+const WM_CLOSE: u32 = 0x0010;
+const WM_TIMER: u32 = 0x0113;
+/// Raw Input 的键盘插拔通知；wParam 是 1 表示插入，2 表示拔出
+const WM_INPUT_DEVICE_CHANGE: u32 = 0x00FE;
+const DEVICE_ARRIVED: usize = 1;
+const PM_REMOVE: u32 = 0x0001;
+
+/// 窗口收到的、需要上层处理的消息。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowMessage {
+    /// 别的线程发来了唤醒：有排队的事件或命令要处理
+    Wake,
+    /// 有键盘插入或拔出
+    DeviceChange { arrived: bool },
+    /// 定时器到点
+    Timer,
+}
+
+/// 收到一条需要处理的消息。
+pub type MessageHandler = dyn FnMut(WindowMessage);
+
+thread_local! {
+    static HANDLER: RefCell<Option<Box<MessageHandler>>> = RefCell::new(None);
+}
+
+static CLASS_ATOM: AtomicU16 = AtomicU16::new(0);
+
+/// 只收消息、不显示的窗口。必须在创建它的线程上跑 [`run_loop`]。
+pub struct MessageWindow {
+    hwnd: HWND,
+    /// 窗口属于创建它的线程，不能挪到别的线程上去销毁。
+    _thread_bound: PhantomData<*mut c_void>,
+}
+
+impl MessageWindow {
+    /// 创建消息窗口。必须在之后跑消息循环的那个线程上调用。
+    pub fn create(handler: Box<MessageHandler>) -> Result<MessageWindow, String> {
+        HANDLER.with(|slot| *slot.borrow_mut() = Some(handler));
+        discard_stale_quit();
+        let name = register_class()?;
+        // SAFETY: 窗口类已经注册好；父窗口给 HWND_MESSAGE，得到一个只收消息、不显示的窗口。
+        let hwnd = unsafe {
+            CreateWindowExW(
+                0,
+                name,
+                std::ptr::null(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                HWND_MESSAGE,
+                std::ptr::null_mut(),
+                GetModuleHandleW(std::ptr::null()),
+                std::ptr::null(),
+            )
+        };
+        if hwnd.is_null() {
+            HANDLER.with(|slot| *slot.borrow_mut() = None);
+            return Err(format!(
+                "创建消息窗口失败：{}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        Ok(MessageWindow {
+            hwnd,
+            _thread_bound: PhantomData,
+        })
+    }
+
+    pub fn hwnd(&self) -> HWND {
+        self.hwnd
+    }
+
+    /// 叫醒这个线程的消息循环：有事要处理。任何线程都能调。
+    pub fn wake(&self) {
+        wake(self.hwnd);
+    }
+
+    /// 请求退出消息循环。退出要等消息循环处理到这条请求。
+    pub fn close(&self) {
+        // SAFETY: 只是投递一条消息。
+        unsafe { PostMessageW(self.hwnd, WM_CLOSE, 0, 0) };
+    }
+
+    /// 每隔 `ms` 毫秒发一次 [`WindowMessage::Timer`]；`ms` 为 0 时取消。
+    pub fn set_timer(&self, id: usize, ms: u32) {
+        // SAFETY: 定时器只影响这个窗口；取消一个不存在的定时器没有副作用。
+        unsafe {
+            if ms == 0 {
+                KillTimer(self.hwnd, id);
+            } else {
+                SetTimer(self.hwnd, id, ms, None);
+            }
+        }
+    }
+
+    /// 跑消息循环，直到窗口被关闭。
+    pub fn run(&self) {
+        run_loop();
+    }
+
+    /// 处理已经到达的消息，最多等 `timeout_ms` 毫秒。收到退出消息时返回 false。
+    ///
+    /// 只给测试和自检用；正常运行走 [`run_loop`]。
+    pub fn pump(&self, timeout_ms: u32) -> bool {
+        let deadline = Instant::now() + Duration::from_millis(timeout_ms as u64);
+        loop {
+            if !drain() {
+                return false;
+            }
+            if Instant::now() >= deadline {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+}
+
+impl Drop for MessageWindow {
+    fn drop(&mut self) {
+        // SAFETY: 窗口是在本线程创建的，只在这里销毁一次。
+        unsafe { DestroyWindow(self.hwnd) };
+        HANDLER.with(|slot| *slot.borrow_mut() = None);
+    }
+}
+
+/// 给这个窗口的线程发唤醒消息。句柄为 0 时什么都不做。
+pub fn wake(hwnd: HWND) {
+    if !hwnd.is_null() {
+        // SAFETY: 只是投递一条消息；窗口万一刚被销毁，投递失败也没有影响。
+        unsafe { PostMessageW(hwnd, WM_WAKE, 0, 0) };
+    }
+}
+
+/// 跑当前线程的消息循环，直到收到退出消息（窗口被关闭时会发出）。
+pub fn run_loop() {
+    let mut message: MSG = unsafe { std::mem::zeroed() };
+    loop {
+        // SAFETY: 标准的消息循环：取消息、翻译、分发给窗口过程。
+        let status = unsafe { GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) };
+        if status <= 0 {
+            return; // 0 是退出消息，-1 是出错
+        }
+        dispatch_message(&message);
+    }
+}
+
+/// 把已经到达的消息处理掉。收到退出消息时返回 false。
+fn drain() -> bool {
+    let mut message: MSG = unsafe { std::mem::zeroed() };
+    loop {
+        // SAFETY: 取出一条消息（如果有的话）。
+        let has_message =
+            unsafe { PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) };
+        if has_message == 0 {
+            return true;
+        }
+        if message.message == WM_QUIT {
+            return false;
+        }
+        dispatch_message(&message);
+    }
+}
+
+/// 交给系统翻译并分发到各自的窗口过程。
+fn dispatch_message(message: &MSG) {
+    // SAFETY: 取到的消息交给系统处理。
+    unsafe {
+        TranslateMessage(message);
+        DispatchMessageW(message);
+    }
+}
+
+/// 上一个窗口销毁时留下的退出消息会让新的消息循环立刻退出，建新窗口前先清掉。
+fn discard_stale_quit() {
+    let mut message: MSG = unsafe { std::mem::zeroed() };
+    // SAFETY: 只取退出消息这一种，取到就丢掉。
+    while unsafe {
+        PeekMessageW(
+            &mut message,
+            std::ptr::null_mut(),
+            WM_QUIT,
+            WM_QUIT,
+            PM_REMOVE,
+        )
+    } != 0
+    {}
+}
+
+/// 注册窗口类，返回类名。整个进程只注册一次。
+fn register_class() -> Result<*const u16, String> {
+    static NAME: OnceLock<Vec<u16>> = OnceLock::new();
+    let name = NAME.get_or_init(|| "KeyBridgeMessageWindow\0".encode_utf16().collect());
+    if CLASS_ATOM.load(Ordering::Acquire) != 0 {
+        return Ok(name.as_ptr());
+    }
+    // SAFETY: 结构体里只有整数和指针，全 0 是合法的初始状态。
+    let blank: WNDCLASSEXW = unsafe { std::mem::zeroed() };
+    let class = WNDCLASSEXW {
+        cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+        lpfnWndProc: Some(window_proc),
+        // SAFETY: 取本程序的模块句柄。
+        hInstance: unsafe { GetModuleHandleW(std::ptr::null()) },
+        lpszClassName: name.as_ptr(),
+        ..blank
+    };
+    // SAFETY: 结构体按文档的要求填好了大小、窗口过程、模块句柄和类名。
+    let atom = unsafe { RegisterClassExW(&class) };
+    if atom == 0 {
+        return Err(format!(
+            "注册窗口类失败：{}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    CLASS_ATOM.store(atom, Ordering::Release);
+    Ok(name.as_ptr())
+}
+
+unsafe extern "system" fn window_proc(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    _lparam: LPARAM,
+) -> LRESULT {
+    let forwarded = match message {
+        WM_WAKE => Some(WindowMessage::Wake),
+        WM_INPUT_DEVICE_CHANGE => Some(WindowMessage::DeviceChange {
+            arrived: wparam == DEVICE_ARRIVED,
+        }),
+        WM_TIMER => Some(WindowMessage::Timer),
+        _ => None,
+    };
+    if let Some(forwarded) = forwarded {
+        // 处理函数 panic 时不能让异常穿出窗口过程：吞掉，继续走默认处理。
+        let _ = catch_unwind(AssertUnwindSafe(|| dispatch(forwarded)));
+    }
+    if message == WM_CLOSE {
+        // SAFETY: 在窗口过程里销毁自己，系统接着会发 WM_DESTROY。
+        DestroyWindow(hwnd);
+        return 0;
+    }
+    if message == WM_DESTROY {
+        // SAFETY: 让本线程的消息循环退出。
+        PostQuitMessage(0);
+        return 0;
+    }
+    // SAFETY: 其余消息（包括 Raw Input 的收尾）交给系统默认处理。
+    DefWindowProcW(hwnd, message, wparam, _lparam)
+}
+
+fn dispatch(message: WindowMessage) {
+    HANDLER.with(|slot| match slot.try_borrow_mut() {
+        Ok(mut slot) => {
+            if let Some(handler) = slot.as_mut() {
+                handler(message);
+            }
+        }
+        // 处理函数还在处理上一条消息（重入了）：这一条先丢掉
+        Err(_) => {}
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    #[test]
+    fn delivers_wake_timer_and_close() {
+        let (sender, receiver) = mpsc::channel();
+        let window = MessageWindow::create(Box::new(move |message| {
+            let _ = sender.send(message);
+        }))
+        .unwrap();
+        // 裸指针不能跨线程传，用整数转一下
+        let other = window.hwnd() as isize;
+        std::thread::spawn(move || wake(other as HWND))
+            .join()
+            .unwrap();
+        window.set_timer(FADE_TIMER, 20);
+        std::thread::sleep(Duration::from_millis(120));
+        window.pump(10);
+        let messages: Vec<WindowMessage> = receiver.try_iter().collect();
+        assert!(messages.contains(&WindowMessage::Wake), "{messages:?}");
+        assert!(messages.contains(&WindowMessage::Timer), "{messages:?}");
+        window.set_timer(FADE_TIMER, 0);
+        window.close();
+        assert!(!window.pump(200));
+    }
+
+    #[test]
+    fn another_window_can_be_created_after_the_first_is_gone() {
+        let window = MessageWindow::create(Box::new(|_message| {})).unwrap();
+        drop(window);
+        let window = MessageWindow::create(Box::new(|_message| {})).unwrap();
+        // 上一个窗口留下的退出消息已经清掉，所以这里等不到任何消息也还活着
+        assert!(window.pump(60));
+    }
+}

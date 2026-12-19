@@ -107,6 +107,13 @@ pub struct PlayerBinding {
 }
 
 impl PlayerBinding {
+    pub fn new(name: impl Into<String>, targets: Vec<(String, u32)>) -> PlayerBinding {
+        PlayerBinding {
+            name: name.into(),
+            targets,
+        }
+    }
+
     /// 某个功能绑定的键，没绑定返回 None。
     pub fn target(&self, target: &str) -> Option<u32> {
         self.targets

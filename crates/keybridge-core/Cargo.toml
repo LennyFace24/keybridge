@@ -1,0 +1,12 @@
+[package]
+name = "keybridge-core"
+description = "Keyboard-to-virtual-gamepad bridge core for KeyBridge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }

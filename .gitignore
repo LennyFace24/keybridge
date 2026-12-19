@@ -1,0 +1,13 @@
+# Rust
+/target/
+
+# Tauri 构建时生成的文件
+/src-tauri/gen/schemas/
+
+# 依赖
+node_modules/
+
+# 本地文件
+*.log
+.DS_Store
+Thumbs.db

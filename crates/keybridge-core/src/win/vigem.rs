@@ -81,7 +81,7 @@ fn axis(value: f64, full: f64, min: f64, max: f64) -> f64 {
 }
 
 /// 不碰驱动的手柄：只记录收到的状态，给测试用。
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default)]
 pub struct RecordPads {
     pub states: Vec<PadState>,
     /// 一共尝试创建过几个手柄

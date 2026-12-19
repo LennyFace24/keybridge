@@ -707,7 +707,8 @@ mod tests {
         if !inject::key(0x57, 0x11, true) {
             running.handle.post(Command::Quit);
             wait_stopped(&running);
-            return; // 这个环境不让注入输入，跳过
+            eprintln!("跳过：这个环境不让注入输入（比如没有交互式桌面）");
+            return;
         }
         let pressed = wait_for(&running, "W 按下后左摇杆朝上", |snapshot| {
             snapshot.players[0].state.ly == 1.0

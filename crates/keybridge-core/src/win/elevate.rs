@@ -118,7 +118,8 @@ mod tests {
     #[test]
     fn quotes_and_backslashes_are_escaped() {
         let line = command_line(&[os("a\\\"b"), os("dir\\")]);
-        assert_eq!(text(&line), r#""a\\\"b" "dir\\\""#);
+        // 引号前的反斜杠翻倍再加一个转义；结尾的反斜杠翻倍，免得和收尾引号连成转义
+        assert_eq!(text(&line), r#""a\\\"b" "dir\\""#);
     }
 
     #[test]

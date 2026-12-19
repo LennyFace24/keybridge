@@ -35,5 +35,6 @@ jobs:
       - name: 静态检查
         run: cargo clippy -p keybridge-core --all-targets
 
+      # --nocapture：要注入按键的测试在没有交互式桌面的环境里会跳过，并打印一行说明
       - name: 单元测试
-        run: cargo test -p keybridge-core
+        run: cargo test -p keybridge-core -- --nocapture

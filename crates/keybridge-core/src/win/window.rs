@@ -7,7 +7,6 @@ use std::cell::RefCell;
 use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -52,8 +51,6 @@ pub type MessageHandler = dyn FnMut(WindowMessage);
 thread_local! {
     static HANDLER: RefCell<Option<Box<MessageHandler>>> = const { RefCell::new(None) };
 }
-
-static CLASS_ATOM: AtomicU16 = AtomicU16::new(0);
 
 /// 只收消息、不显示的窗口。必须在创建它的线程上跑 [`run_loop`]。
 pub struct MessageWindow {
@@ -220,33 +217,37 @@ fn discard_stale_quit() {
     {}
 }
 
-/// 注册窗口类，返回类名。整个进程只注册一次。
+/// 注册窗口类，返回类名。整个进程只注册一次；几个线程同时来，也只有先到的那个真正去注册。
 fn register_class() -> Result<*const u16, String> {
     static NAME: OnceLock<Vec<u16>> = OnceLock::new();
+    static CLASS: OnceLock<Result<u16, String>> = OnceLock::new();
     let name = NAME.get_or_init(|| "KeyBridgeMessageWindow\0".encode_utf16().collect());
-    if CLASS_ATOM.load(Ordering::Acquire) != 0 {
-        return Ok(name.as_ptr());
-    }
-    // SAFETY: 结构体里只有整数和指针，全 0 是合法的初始状态。
-    let blank: WNDCLASSEXW = unsafe { std::mem::zeroed() };
-    let class = WNDCLASSEXW {
-        cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-        lpfnWndProc: Some(window_proc),
-        // SAFETY: 取本程序的模块句柄。
-        hInstance: unsafe { GetModuleHandleW(std::ptr::null()) },
-        lpszClassName: name.as_ptr(),
-        ..blank
-    };
-    // SAFETY: 结构体按文档的要求填好了大小、窗口过程、模块句柄和类名。
-    let atom = unsafe { RegisterClassExW(&class) };
-    if atom == 0 {
-        return Err(format!(
-            "注册窗口类失败：{}",
-            std::io::Error::last_os_error()
-        ));
-    }
-    CLASS_ATOM.store(atom, Ordering::Release);
-    Ok(name.as_ptr())
+    CLASS
+        .get_or_init(|| {
+            // SAFETY: 结构体里只有整数和指针，全 0 是合法的初始状态。
+            let blank: WNDCLASSEXW = unsafe { std::mem::zeroed() };
+            let class = WNDCLASSEXW {
+                cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+                lpfnWndProc: Some(window_proc),
+                // SAFETY: 取本程序的模块句柄。
+                hInstance: unsafe { GetModuleHandleW(std::ptr::null()) },
+                lpszClassName: name.as_ptr(),
+                ..blank
+            };
+            // SAFETY: 结构体按文档的要求填好了大小、窗口过程、模块句柄和类名。
+            let atom = unsafe { RegisterClassExW(&class) };
+            if atom == 0 {
+                Err(format!(
+                    "注册窗口类失败：{}",
+                    std::io::Error::last_os_error()
+                ))
+            } else {
+                Ok(atom)
+            }
+        })
+        .as_ref()
+        .map(|_| name.as_ptr())
+        .map_err(|error| error.clone())
 }
 
 unsafe extern "system" fn window_proc(

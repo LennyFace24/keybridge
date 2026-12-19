@@ -158,12 +158,16 @@ fn scan_and_flags(vk_code: u32, scan_code: u32, flags: u32) -> (u32, u32) {
     if mapped == 0 {
         return (scan_code, flags);
     }
-    let extended = if mapped & 0xFF00 == 0xE000 {
+    (mapped & 0xFF, flags | extended_bit(mapped))
+}
+
+/// `mapped` 是 MapVirtualKey(VK_TO_VSC_EX) 查出来的值：低 8 位是扫描码，高位是 0xE0 说明是扩展键。
+fn extended_bit(mapped: u32) -> u32 {
+    if mapped & 0xFF00 == 0xE000 {
         LLKHF_EXTENDED
     } else {
         0
-    };
-    (mapped & 0xFF, flags | extended)
+    }
 }
 
 #[cfg(test)]
@@ -177,12 +181,14 @@ mod tests {
     #[test]
     fn scan_codes_are_restored_from_virtual_keys() {
         assert_eq!(scan_and_flags(0x57, 0x11, 0), (0x11, 0));
-        // 扩展键（比如方向键上）会被补上扩展位
-        let (scan, flags) = scan_and_flags(0x26, 0, 0);
-        assert_eq!(scan, 0x48);
-        assert_eq!(flags & LLKHF_EXTENDED, LLKHF_EXTENDED);
         // 虚拟键码为 0 时无从补起
         assert_eq!(scan_and_flags(0, 0, 0), (0, 0));
+        // 扩展键（比如方向键上，查出来是 0xE048）会被补上扩展位
+        assert_eq!(extended_bit(0xE048), LLKHF_EXTENDED);
+        assert_eq!(extended_bit(0x001E), 0);
+        // 方向键上补回来的扫描码。带不带扩展位取决于这台机器（没接键盘的虚拟机就不带），所以不断言
+        let (scan, _) = scan_and_flags(0x26, 0, 0);
+        assert_eq!(scan, 0x48);
     }
 
     #[test]
@@ -202,7 +208,8 @@ mod tests {
         // 按扫描码注入 W（0x11），按下再抬起
         if !inject::key(0x57, 0x11, true) || !inject::key(0x57, 0x11, false) {
             drop(hook);
-            return; // 这个环境不让注入输入（比如没有交互式桌面），跳过
+            eprintln!("跳过：这个环境不让注入输入（比如没有交互式桌面）");
+            return;
         }
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut seen = Vec::new();
@@ -231,6 +238,7 @@ mod tests {
         .unwrap();
         if !inject::key(F24, F24_SCAN, true) || !inject::key(F24, F24_SCAN, false) {
             drop(hook);
+            eprintln!("跳过：这个环境不让注入输入（比如没有交互式桌面）");
             return;
         }
         let deadline = Instant::now() + Duration::from_millis(600);
